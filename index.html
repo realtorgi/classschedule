@@ -23,6 +23,7 @@
             }
         }
     </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -32,7 +33,6 @@
         ::-webkit-scrollbar-thumb { background: rgba(156, 163, 175, 0.4); border-radius: 3px; }
         ::-webkit-scrollbar-thumb:hover { background: rgba(107, 114, 128, 0.7); }
 
-        /* Modern Glassmorphic Effect */
         .glass-card {
             background: rgba(255, 255, 255, 0.7);
             backdrop-filter: blur(12px);
@@ -46,7 +46,6 @@
             border: 1px solid rgba(255, 255, 255, 0.05);
         }
 
-        /* Subtle Glow Effects */
         .glow-emerald:hover {
             box-shadow: 0 20px 35px -10px rgba(16, 185, 129, 0.25);
         }
@@ -68,7 +67,11 @@
                         <h1 class="font-bold text-lg leading-tight flex items-center gap-2">
                             수업 진도 관리 매니저 <span id="header-dept-badge" class="bg-blue-500/20 text-blue-300 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-blue-500/30">Seattle English</span>
                         </h1>
-                        <p class="text-xs text-slate-400">Seattle English Academy</p>
+                        <div class="mt-0.5">
+                            <span id="syncStatus" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 transition-all">
+                                <i class="fa-solid fa-spinner fa-spin"></i> DB 연결 확인 중...
+                            </span>
+                        </div>
                     </div>
                 </div>
 
@@ -291,54 +294,153 @@
         </div>
     </div>
 
-    <script>
-        // 고등부 데이터 및 순서 정렬 (고1 - 1반, 고1 - 2반, 고2, 고3)
+    <!-- 통합 스크립트 및 Firebase 연동 로직 -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+          apiKey: "AIzaSyCLLlZm22Z2UPPBhbuT7qd-dmoDJ9Tklas",
+          authDomain: "sea-timetable.firebaseapp.com",
+          projectId: "sea-timetable",
+          storageBucket: "sea-timetable.firebasestorage.app",
+          messagingSenderId: "303251364908",
+          appId: "1:303251364908:web:c9e9d7389c9cc759748589"
+        };
+
+        const appId = 'seattle-english-progress-manager-v4';
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        const progressCollectionRef = collection(db, 'artifacts', appId, 'public', 'data', 'store_v4');
+
+        // 고등부 스크린샷 100% 일치 데이터
         var HIGH_CLASSES = ['고1 - 1반', '고1 - 2반', '고2', '고3'];
         var HIGH_SUBJECTS = ['Grammar', 'Listening', 'Reading', 'Voca'];
         var HIGH_LOGS = [
-            { id: 'img_l3', date: '2026-10-23', className: '고1 - 1반', subject: 'Grammar', progress: '올림포스 p 170 #6, p144', homework: '' },
-            { id: 'img_l4', date: '2026-10-16', className: '고1 - 1반', subject: 'Grammar', progress: '03/2026(고2)#29', homework: '' },
-            { id: 'img_l5', date: '2026-10-21', className: '고1 - 1반', subject: 'Listening', progress: '09/2026(고3) #1 예정', homework: '' },
-            { id: 'img_l6', date: '2026-10-11', className: '고1 - 1반', subject: 'Listening', progress: '04/2020(고3)#14 (5월시험)', homework: '' },
-            { id: 'img_l7', date: '2026-10-25', className: '고1 - 1반', subject: 'Reading', progress: '10/2024(고2)#29 해설바로', homework: '' },
-            { id: 'img_l8', date: '2026-10-21', className: '고1 - 1반', subject: 'Voca', progress: '수능 2000 Day 48 (태욱)', homework: '' },
-            { id: 'img_l9', date: '2026-10-21', className: '고1 - 1반', subject: 'Voca', progress: '고등 Complete Day 24 (수현, 나경)', homework: '' },
+            { id: 'h_1', date: '2026-11-13', className: '고1 - 1반', subject: 'Grammar', progress: '올림포스, p148', homework: '' },
+            { id: 'h_2', date: '2026-11-13', className: '고1 - 1반', subject: 'Grammar', progress: '03/2024(고2)#29', homework: '' },
+            { id: 'h_3', date: '2026-11-04', className: '고1 - 1반', subject: 'Listening', progress: '06/2020(고3)#15', homework: '' },
+            { id: 'h_4', date: '2026-11-15', className: '고1 - 1반', subject: 'Reading', progress: '10/2026(고2)#35 해석바로', homework: '' },
+            { id: 'h_5', date: '2026-10-25', className: '고1 - 1반', subject: 'Reading', progress: '10/2024(고2)#29 해석바로', homework: '' },
+            { id: 'h_6', date: '2026-11-13', className: '고1 - 1반', subject: 'Voca', progress: '고등 Complete Day 33', homework: '' },
 
-            { id: 'img_l1', date: '2026-10-25', className: '고1 - 2반', subject: 'Listening', progress: '03/2024(고2) #4', homework: '' },
-            { id: 'img_l2', date: '2026-10-21', className: '고1 - 2반', subject: 'Voca', progress: '수능 2000 Day11', homework: '' },
+            { id: 'h_7', date: '2026-11-13', className: '고1 - 2반', subject: 'Grammar', progress: 'Grammar Catch 3, P 78', homework: '' },
+            { id: 'h_8', date: '2026-11-15', className: '고1 - 2반', subject: 'Listening', progress: '06/2025(고2) # 1', homework: '' },
+            { id: 'h_9', date: '2026-11-11', className: '고1 - 2반', subject: 'Reading', progress: '09/2023(고1) # 40', homework: '' },
+            { id: 'h_10', date: '2026-11-13', className: '고1 - 2반', subject: 'Voca', progress: '수능 2000 Day 19', homework: '' },
 
-            { id: 'img_l10', date: '2026-10-18', className: '고2', subject: 'Grammar', progress: '04/2025(고3)#29', homework: '' },
-            { id: 'img_l11', date: '2026-10-23', className: '고2', subject: 'Listening', progress: '03/2020(고3)#1', homework: '' },
-            { id: 'img_l12', date: '2026-10-23', className: '고2', subject: 'Listening', progress: '09/2026(고3) #15', homework: '' },
-            { id: 'img_l13', date: '2026-09-28', className: '고2', subject: 'Reading', progress: '11/2023(고2) #41, 장문독해2는 했음', homework: '' },
-            { id: 'img_l14', date: '2026-10-16', className: '고2', subject: 'Voca', progress: '고등 Complete Day 37', homework: '' },
+            { id: 'h_11', date: '2026-11-14', className: '고2', subject: 'Grammar', progress: '올림포스 p 170 #6, p72', homework: '' },
+            { id: 'h_12', date: '2026-11-14', className: '고2', subject: 'Grammar', progress: '04/2024(고3)#29', homework: '5번 답만 설명, 나머지 번호 다시 설명해야 함' },
+            { id: 'h_13', date: '2026-11-13', className: '고2', subject: 'Listening', progress: '03/2020(고3)#15', homework: '' },
+            { id: 'h_14', date: '2026-11-11', className: '고2', subject: 'Reading', progress: '03/2026(고3) #21 해석다시 하기', homework: '' },
+            { id: 'h_15', date: '2026-11-18', className: '고2', subject: 'Voca', progress: 'EBS 파이널 1200 Day 6', homework: '' },
 
-            { id: 'img_l15', date: '2026-10-11', className: '고3', subject: 'Listening', progress: '고난도 봉투 2, 2회', homework: '' },
-            { id: 'img_l16', date: '2026-10-16', className: '고3', subject: 'Reading', progress: '고난도 봉투 2 3회 #41', homework: '' },
-            { id: 'img_l17', date: '2026-10-28', className: '고3', subject: 'Voca', progress: '고등하이스트 Day 7', homework: '' }
+            { id: 'h_16', date: '2026-11-13', className: '고3', subject: 'Listening', progress: 'Final 고난도 봉투 # 1', homework: '' },
+            { id: 'h_17', date: '2026-11-13', className: '고3', subject: 'Reading', progress: '고난도 Non- Stop 봉투 모의고사 1회 30', homework: '' },
+            { id: 'h_18', date: '2026-11-13', className: '고3', subject: 'Voca', progress: 'Word&Master 고등 하이스트 14', homework: '' }
         ];
 
-        // 중등부 데이터 및 순서 정렬 (중1, 중2 1반, 중2 2반, 중3) / 과목 (Grammar, Listening, Reading, Voca - Conversation 제거)
+        // 중등부 스크린샷 100% 일치 데이터
         var MIDDLE_CLASSES = ['중1', '중2 1반', '중2 2반', '중3'];
         var MIDDLE_SUBJECTS = ['Grammar', 'Listening', 'Reading', 'Voca'];
         var MIDDLE_LOGS = [
-            { id: 'm_l1', date: '2026-10-24', className: '중1', subject: 'Grammar', progress: '중학 영문법 3800제 1학년 Ch.2', homework: 'p.34~38 풀기' },
-            { id: 'm_l2', date: '2026-10-22', className: '중2 1반', subject: 'Reading', progress: '중학 독해 리딩파워 2권 Unit 5', homework: '단어암기 및 오답노트' },
-            { id: 'm_l3', date: '2026-10-25', className: '중2 2반', subject: 'Listening', progress: '중학 듣기 모의고사 15회', homework: '틀린 문제 딕테이션' },
-            { id: 'm_l4', date: '2026-10-20', className: '중3', subject: 'Voca', progress: '중학 필수 1200 Day 18', homework: 'Day 19 재시험 준비' }
+            { id: 'm_1', date: '2026-11-14', className: '중1', subject: 'Grammar', progress: '중등 Grammar 3, p 28', homework: '' },
+            { id: 'm_2', date: '2026-11-18', className: '중1', subject: 'Listening', progress: '마더텅 중 2 Day 11', homework: '' },
+            { id: 'm_3', date: '2026-11-14', className: '중1', subject: 'Reading', progress: '자이 중등 독해기본2 p 116', homework: '' },
+            { id: 'm_4', date: '2026-11-18', className: '중1', subject: 'Voca', progress: 'Word&Master 중등고난도 Day 7', homework: '' },
+
+            { id: 'm_5', date: '2026-11-08', className: '중2 1반', subject: 'Grammar', progress: '고등 올림포스 문법 p 60', homework: '' },
+            { id: 'm_6', date: '2026-11-11', className: '중2 1반', subject: 'Listening', progress: '마더텅 고등부 1 학년 Day 11', homework: '' },
+            { id: 'm_7', date: '2026-11-11', className: '중2 1반', subject: 'Reading', progress: '자이 중등 리딩 3 P 122', homework: '' },
+            { id: 'm_8', date: '2026-11-18', className: '중2 1반', subject: 'Voca', progress: 'Word&Master 수능 2000 DAY1', homework: '' },
+
+            { id: 'm_9', date: '2026-11-10', className: '중2 2반', subject: 'Grammar', progress: '중등 Grammar 3 p 56', homework: '부정사 시제만 설명' },
+            { id: 'm_10', date: '2026-11-12', className: '중2 2반', subject: 'Listening', progress: '마더텅 중 3 Day 10', homework: '' },
+            { id: 'm_11', date: '2026-11-10', className: '중2 2반', subject: 'Reading', progress: '자이 중등독해 기본 3 p156', homework: '1/3정도 했음 (주원이순서)' },
+            { id: 'm_12', date: '2026-11-14', className: '중2 2반', subject: 'Voca', progress: 'Word&Master 중등고난도 Day 05', homework: '' },
+
+            { id: 'm_13', date: '2026-11-14', className: '중3', subject: 'Grammar', progress: '032026 고1 (3월) 29번 Done.', homework: '' },
+            { id: 'm_14', date: '2026-11-17', className: '중3', subject: 'Grammar', progress: '고등 올림포스 p 24', homework: '' },
+            { id: 'm_15', date: '2026-10-22', className: '중3', subject: 'Listening', progress: '마더텅 고등부 2 학년 Day 5', homework: '' },
+            { id: 'm_16', date: '2026-11-17', className: '중3', subject: 'Reading', progress: '고 1 학평 03/2024 #39', homework: '' },
+            { id: 'm_17', date: '2026-11-14', className: '중3', subject: 'Voca', progress: 'Word&Master 고등 basic 17', homework: '' }
         ];
 
-        // 상태 데이터 저장구조
-        var store = {
+        window.store = {
             high: { classes: HIGH_CLASSES, subjects: HIGH_SUBJECTS, logs: HIGH_LOGS },
             middle: { classes: MIDDLE_CLASSES, subjects: MIDDLE_SUBJECTS, logs: MIDDLE_LOGS }
         };
 
-        var currentDivision = null; // 'middle' | 'high' | null
+        var currentUser = null;
+
+        function updateSyncBadge(status, text) {
+            const badge = document.getElementById('syncStatus');
+            if (!badge) return;
+            if (status === 'connected') {
+                badge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 transition-all";
+                badge.innerHTML = `<i class="fa-solid fa-wifi text-emerald-400"></i> ${text}`;
+            } else if (status === 'saving') {
+                badge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 transition-all";
+                badge.innerHTML = `<i class="fa-solid fa-cloud-arrow-up fa-bounce text-indigo-400"></i> ${text}`;
+            } else {
+                badge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 transition-all";
+                badge.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-amber-400"></i> ${text}`;
+            }
+        }
+
+        window.saveDataToFirebase = async function() {
+            if (!currentUser) return;
+            try {
+                updateSyncBadge('saving', '서버에 동기화 중...');
+                await setDoc(doc(progressCollectionRef, 'main_data'), {
+                    store: window.store,
+                    updatedAt: Date.now()
+                });
+                updateSyncBadge('connected', '실시간 연동됨');
+            } catch (err) {
+                console.error("Cloud save error:", err);
+                updateSyncBadge('error', '동기화 오류');
+            }
+        };
+
+        async function initFirebaseSync() {
+            updateSyncBadge('saving', 'DB 연결 중...');
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const userCred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = userCred.user;
+                } else {
+                    const userCred = await signInAnonymously(auth);
+                    currentUser = userCred.user;
+                }
+
+                await setDoc(doc(progressCollectionRef, 'main_data'), {
+                    store: window.store,
+                    updatedAt: Date.now()
+                });
+
+                updateSyncBadge('connected', '실시간 연동됨');
+            } catch (err) {
+                console.warn("Firebase init warning:", err);
+                updateSyncBadge('error', '오프라인 모드');
+            }
+        }
+
+        window.onload = function() {
+            window.initApp();
+            initFirebaseSync();
+        };
+    </script>
+    <script>
+        var currentDivision = null;
         var currentView = 'matrix';
         var searchQuery = '';
         var customModalCallback = null;
-        var selectedMobileClass = null; // 모바일 탭에서 활성화된 반
+        var selectedMobileClass = null;
 
         function initTheme() {
             if (localStorage.getItem('theme') === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
@@ -369,28 +471,20 @@
             }
         }
 
-        function initApp() {
+        window.initApp = function() {
             initTheme();
-            try {
-                var savedStore = localStorage.getItem('app_dept_store_v2');
-                if (savedStore) {
-                    store = JSON.parse(savedStore);
-                }
-            } catch(e) {}
-
             var dateInput = document.getElementById('log-date');
             if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
-
             goToDivisionSelect();
         }
 
         function saveData() {
-            try {
-                localStorage.setItem('app_dept_store_v2', JSON.stringify(store));
-            } catch(e) {}
+            if (window.saveDataToFirebase) {
+                window.saveDataToFirebase();
+            }
         }
 
-        function goToDivisionSelect() {
+        window.goToDivisionSelect = function() {
             currentDivision = null;
             document.getElementById('view-division-select').classList.remove('hidden');
             document.getElementById('view-dashboard').classList.add('hidden');
@@ -399,15 +493,14 @@
             document.getElementById('header-dept-badge').innerText = 'Seattle English';
         }
 
-        function selectDivision(div) {
+        window.selectDivision = function(div) {
             currentDivision = div;
             var deptName = div === 'middle' ? '중등부' : '고등부';
             document.getElementById('current-dept-title').innerText = deptName;
             document.getElementById('header-dept-badge').innerText = deptName;
 
-            // 모바일용 기본 선택 반 초기화
-            if (store[div] && store[div].classes.length > 0) {
-                selectedMobileClass = store[div].classes[0];
+            if (window.store && window.store[div] && window.store[div].classes.length > 0) {
+                selectedMobileClass = window.store[div].classes[0];
             }
 
             document.getElementById('view-division-select').classList.add('hidden');
@@ -422,9 +515,9 @@
             populateModalSelects();
         }
 
-        function exportData() {
+        window.exportData = function() {
             var dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({
-                store: store,
+                store: window.store,
                 version: '2.5'
             }));
             var downloadAnchor = document.createElement('a');
@@ -435,7 +528,7 @@
             downloadAnchor.remove();
         }
 
-        function importData(event) {
+        window.importData = function(event) {
             var file = event.target.files[0];
             if (!file) return;
             var reader = new FileReader();
@@ -443,7 +536,7 @@
                 try {
                     var imported = JSON.parse(e.target.result);
                     if (imported.store) {
-                        store = imported.store;
+                        window.store = imported.store;
                         saveData();
                         if (currentDivision) {
                             renderMatrixView();
@@ -461,7 +554,7 @@
             reader.readAsText(file);
         }
 
-        function switchView(viewName) {
+        window.switchView = function(viewName) {
             currentView = viewName;
             var matrixBtn = document.getElementById('tab-matrix');
             var historyBtn = document.getElementById('tab-history');
@@ -480,17 +573,16 @@
             else renderHistoryView();
         }
 
-        function handleSearch() {
+        window.handleSearch = function() {
             searchQuery = document.getElementById('search-input').value.toLowerCase().trim();
             if (currentView === 'matrix') renderMatrixView();
             else renderHistoryView();
         }
 
-        function renderMatrixView() {
+        window.renderMatrixView = function() {
             if (!currentDivision) return;
-            var deptData = store[currentDivision];
+            var deptData = window.store[currentDivision];
 
-            // 1. 데스크톱용 표 랜더링
             var thead = document.querySelector('#matrix-table thead tr');
             var tbody = document.getElementById('matrix-body');
             if (thead && tbody) {
@@ -548,11 +640,10 @@
                 });
             }
 
-            // 2. 모바일용 카드 뷰 랜더링
             renderMobileMatrixView();
         }
 
-        function selectMobileClass(clsName) {
+        window.selectMobileClass = function(clsName) {
             selectedMobileClass = clsName;
             renderMobileMatrixView();
         }
@@ -562,7 +653,7 @@
             var contentContainer = document.getElementById('mobile-class-content');
             if (!tabsContainer || !contentContainer || !currentDivision) return;
 
-            var deptData = store[currentDivision];
+            var deptData = window.store[currentDivision];
             if (!deptData.classes.length) {
                 tabsContainer.innerHTML = '';
                 contentContainer.innerHTML = '<div class="p-6 text-center text-slate-400 text-sm">등록된 반이 없습니다.</div>';
@@ -573,7 +664,6 @@
                 selectedMobileClass = deptData.classes[0];
             }
 
-            // 모바일 반 선택 탭
             var tabsHtml = '';
             deptData.classes.forEach(function(cls) {
                 var isActive = cls === selectedMobileClass;
@@ -586,7 +676,6 @@
             });
             tabsContainer.innerHTML = tabsHtml;
 
-            // 모바일용 선택된 반 진도 카드
             var cls = selectedMobileClass;
             var clsContentHtml = '<div class="flex justify-between items-center bg-slate-100 dark:bg-slate-800/80 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">' +
                 '<div class="font-bold text-slate-800 dark:text-slate-100 text-sm flex items-center gap-2">🏫 ' + cls + '</div>' +
@@ -628,9 +717,9 @@
             contentContainer.innerHTML = clsContentHtml;
         }
 
-        function renderHistoryView() {
+        window.renderHistoryView = function() {
             if (!currentDivision) return;
-            var deptData = store[currentDivision];
+            var deptData = window.store[currentDivision];
             var container = document.getElementById('history-container');
             if (!container) return;
             container.innerHTML = '';
@@ -667,7 +756,7 @@
 
         function populateModalSelects() {
             if (!currentDivision) return;
-            var deptData = store[currentDivision];
+            var deptData = window.store[currentDivision];
             var cOpts = deptData.classes.map(function(c) { return '<option value="' + c + '">' + c + '</option>'; }).join('');
             var sOpts = deptData.subjects.map(function(s) { return '<option value="' + s + '">' + s + '</option>'; }).join('');
             var logClassEl = document.getElementById('log-class');
@@ -676,7 +765,7 @@
             if (logSubjectEl) logSubjectEl.innerHTML = sOpts;
         }
 
-        function openLogModal() {
+        window.openLogModal = function() {
             document.getElementById('log-id').value = '';
             document.getElementById('log-progress').value = '';
             document.getElementById('log-homework').value = '';
@@ -686,15 +775,15 @@
             document.getElementById('modal-log').classList.remove('hidden');
         }
 
-        function closeLogModal() { document.getElementById('modal-log').classList.add('hidden'); }
-        function openLogModalFor(c, s) { openLogModal(); document.getElementById('log-class').value = c; document.getElementById('log-subject').value = s; }
-        function openLogModalForClass(idx) { openLogModal(); document.getElementById('log-class').value = store[currentDivision].classes[idx]; }
+        window.closeLogModal = function() { document.getElementById('modal-log').classList.add('hidden'); }
+        window.openLogModalFor = function(c, s) { window.openLogModal(); document.getElementById('log-class').value = c; document.getElementById('log-subject').value = s; }
+        window.openLogModalForClass = function(idx) { window.openLogModal(); document.getElementById('log-class').value = window.store[currentDivision].classes[idx]; }
 
-        function openEditLogModal(id) {
+        window.openEditLogModal = function(id) {
             if (!currentDivision) return;
-            var log = store[currentDivision].logs.find(function(l) { return l.id === id; });
+            var log = window.store[currentDivision].logs.find(function(l) { return l.id === id; });
             if (!log) return;
-            openLogModal();
+            window.openLogModal();
             document.getElementById('log-modal-title').innerText = '✏️ 수업 진도 기록 수정';
             document.getElementById('log-id').value = log.id;
             document.getElementById('log-date').value = log.date;
@@ -705,10 +794,10 @@
             document.getElementById('btn-delete-log').classList.remove('hidden');
         }
 
-        function handleSaveLog(e) {
+        window.handleSaveLog = function(e) {
             e.preventDefault();
             if (!currentDivision) return;
-            var deptData = store[currentDivision];
+            var deptData = window.store[currentDivision];
             var id = document.getElementById('log-id').value;
             var newLog = {
                 id: id || 'log_' + Date.now(),
@@ -730,11 +819,11 @@
             else renderHistoryView();
         }
 
-        function deleteCurrentLog() {
+        window.deleteCurrentLog = function() {
             var id = document.getElementById('log-id').value;
             showCustomModal("정말 이 진도 기록을 삭제하시겠습니까?", true, function(confirmed) {
                 if (confirmed && currentDivision) {
-                    store[currentDivision].logs = store[currentDivision].logs.filter(function(l) { return l.id !== id; });
+                    window.store[currentDivision].logs = window.store[currentDivision].logs.filter(function(l) { return l.id !== id; });
                     saveData();
                     closeLogModal();
                     if (currentView === 'matrix') renderMatrixView();
@@ -743,12 +832,12 @@
             });
         }
 
-        function openClassModal() { renderManageLists(); document.getElementById('modal-class').classList.remove('hidden'); }
-        function closeClassModal() { document.getElementById('modal-class').classList.add('hidden'); }
+        window.openClassModal = function() { renderManageLists(); document.getElementById('modal-class').classList.remove('hidden'); }
+        window.closeClassModal = function() { document.getElementById('modal-class').classList.add('hidden'); }
 
         function renderManageLists() {
             if (!currentDivision) return;
-            var deptData = store[currentDivision];
+            var deptData = window.store[currentDivision];
 
             var classListHtml = '';
             deptData.classes.forEach(function(c, i) {
@@ -775,11 +864,11 @@
             document.getElementById('subject-manage-list').innerHTML = subjectListHtml;
         }
 
-        function addClass() {
+        window.addClass = function() {
             var input = document.getElementById('new-class-input');
             var v = input.value.trim();
             if (v && currentDivision) {
-                store[currentDivision].classes.push(v);
+                window.store[currentDivision].classes.push(v);
                 input.value = '';
                 saveData();
                 renderManageLists();
@@ -788,11 +877,11 @@
             }
         }
 
-        function updateClass(i) {
+        window.updateClass = function(i) {
             var input = document.getElementById('class-edit-' + i);
             var newVal = input.value.trim();
             if (newVal && currentDivision) {
-                var deptData = store[currentDivision];
+                var deptData = window.store[currentDivision];
                 var oldVal = deptData.classes[i];
                 deptData.classes[i] = newVal;
                 deptData.logs.forEach(function(l) {
@@ -805,10 +894,10 @@
             }
         }
 
-        function removeClass(i) {
+        window.removeClass = function(i) {
             showCustomModal("정말 이 반을 삭제하시겠습니까?", true, function(confirmed) {
                 if (confirmed && currentDivision) {
-                    store[currentDivision].classes.splice(i, 1);
+                    window.store[currentDivision].classes.splice(i, 1);
                     saveData();
                     renderManageLists();
                     renderMatrixView();
@@ -817,11 +906,11 @@
             });
         }
 
-        function addSubject() {
+        window.addSubject = function() {
             var input = document.getElementById('new-subject-input');
             var v = input.value.trim();
-            if (v && currentDivision && !store[currentDivision].subjects.includes(v)) {
-                store[currentDivision].subjects.push(v);
+            if (v && currentDivision && !window.store[currentDivision].subjects.includes(v)) {
+                window.store[currentDivision].subjects.push(v);
                 input.value = '';
                 saveData();
                 renderManageLists();
@@ -830,11 +919,11 @@
             }
         }
 
-        function updateSubject(i) {
+        window.updateSubject = function(i) {
             var input = document.getElementById('subject-edit-' + i);
             var newVal = input.value.trim();
             if (newVal && currentDivision) {
-                var deptData = store[currentDivision];
+                var deptData = window.store[currentDivision];
                 var oldVal = deptData.subjects[i];
                 deptData.subjects[i] = newVal;
                 deptData.logs.forEach(function(l) {
@@ -847,10 +936,10 @@
             }
         }
 
-        function removeSubject(i) {
+        window.removeSubject = function(i) {
             showCustomModal("정말 이 과목을 삭제하시겠습니까?", true, function(confirmed) {
                 if (confirmed && currentDivision) {
-                    store[currentDivision].subjects.splice(i, 1);
+                    window.store[currentDivision].subjects.splice(i, 1);
                     saveData();
                     renderManageLists();
                     renderMatrixView();
@@ -858,8 +947,6 @@
                 }
             });
         }
-
-        window.onload = initApp;
     </script>
 </body>
 </html>
