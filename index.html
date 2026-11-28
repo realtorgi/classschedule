@@ -116,7 +116,7 @@
                         </div>
                         <div class="flex items-center gap-2">
                             <h3 class="text-2xl font-black text-slate-900 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">중등부</h3>
-                            <span class="text-xs bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">4개 클래스</span>
+                            <span id="badge-middle-count" class="text-xs bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">4개 클래스</span>
                         </div>
                         <p class="text-slate-500 dark:text-slate-400 text-sm mt-2.5 leading-relaxed">중1, 중2 1반, 중2 2반, 중3 체계적 맞춤 학습 관리</p>
                     </div>
@@ -135,7 +135,7 @@
                         </div>
                         <div class="flex items-center gap-2">
                             <h3 class="text-2xl font-black text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">고등부</h3>
-                            <span class="text-xs bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold px-2.5 py-0.5 rounded-full border border-blue-200 dark:border-blue-800">4개 클래스</span>
+                            <span id="badge-high-count" class="text-xs bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold px-2.5 py-0.5 rounded-full border border-blue-200 dark:border-blue-800">4개 클래스</span>
                         </div>
                         <p class="text-slate-500 dark:text-slate-400 text-sm mt-2.5 leading-relaxed">고1 - 1반, 고1 - 2반, 고2, 고3 입시 중심 진도 관리</p>
                     </div>
@@ -298,7 +298,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, doc, setDoc, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const firebaseConfig = {
           apiKey: "AIzaSyCLLlZm22Z2UPPBhbuT7qd-dmoDJ9Tklas",
@@ -316,8 +316,9 @@
         const db = getFirestore(app);
 
         const progressCollectionRef = collection(db, 'artifacts', appId, 'public', 'data', 'store_v4');
+        const mainDocRef = doc(progressCollectionRef, 'main_data');
 
-        // 고등부 스크린샷 100% 일치 데이터
+        // 최초 DB가 완전히 비어있을 때만 사용할 기본 데이터
         var HIGH_CLASSES = ['고1 - 1반', '고1 - 2반', '고2', '고3'];
         var HIGH_SUBJECTS = ['Grammar', 'Listening', 'Reading', 'Voca'];
         var HIGH_LOGS = [
@@ -344,7 +345,6 @@
             { id: 'h_18', date: '2026-11-13', className: '고3', subject: 'Voca', progress: 'Word&Master 고등 하이스트 14', homework: '' }
         ];
 
-        // 중등부 스크린샷 100% 일치 데이터
         var MIDDLE_CLASSES = ['중1', '중2 1반', '중2 2반', '중3'];
         var MIDDLE_SUBJECTS = ['Grammar', 'Listening', 'Reading', 'Voca'];
         var MIDDLE_LOGS = [
@@ -370,12 +370,25 @@
             { id: 'm_17', date: '2026-11-14', className: '중3', subject: 'Voca', progress: 'Word&Master 고등 basic 17', homework: '' }
         ];
 
-        window.store = {
+        const defaultStore = {
             high: { classes: HIGH_CLASSES, subjects: HIGH_SUBJECTS, logs: HIGH_LOGS },
             middle: { classes: MIDDLE_CLASSES, subjects: MIDDLE_SUBJECTS, logs: MIDDLE_LOGS }
         };
 
+        // 로컬 캐시 우선 복원 (네트워크 지연 시에도 최신 상태 유지)
+        const cachedData = localStorage.getItem('seattle_english_cache_v4');
+        if (cachedData) {
+            try {
+                window.store = JSON.parse(cachedData);
+            } catch (e) {
+                window.store = JSON.parse(JSON.stringify(defaultStore));
+            }
+        } else {
+            window.store = JSON.parse(JSON.stringify(defaultStore));
+        }
+
         var currentUser = null;
+        var isInitialSyncDone = false;
 
         function updateSyncBadge(status, text) {
             const badge = document.getElementById('syncStatus');
@@ -393,10 +406,15 @@
         }
 
         window.saveDataToFirebase = async function() {
-            if (!currentUser) return;
+            // 로컬 스토리지에 즉시 백업
+            try {
+                localStorage.setItem('seattle_english_cache_v4', JSON.stringify(window.store));
+            } catch (e) {}
+
+            if (!currentUser || !isInitialSyncDone) return;
             try {
                 updateSyncBadge('saving', '서버에 동기화 중...');
-                await setDoc(doc(progressCollectionRef, 'main_data'), {
+                await setDoc(mainDocRef, {
                     store: window.store,
                     updatedAt: Date.now()
                 });
@@ -408,7 +426,7 @@
         };
 
         async function initFirebaseSync() {
-            updateSyncBadge('saving', 'DB 연결 중...');
+            updateSyncBadge('saving', 'DB 최신 데이터 불러오는 중...');
             try {
                 if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                     const userCred = await signInWithCustomToken(auth, __initial_auth_token);
@@ -418,15 +436,42 @@
                     currentUser = userCred.user;
                 }
 
-                await setDoc(doc(progressCollectionRef, 'main_data'), {
-                    store: window.store,
-                    updatedAt: Date.now()
+                // 1. 기존 문서가 있는지 먼저 확인 (덮어쓰기 방지!)
+                const docSnap = await getDoc(mainDocRef);
+                if (docSnap.exists() && docSnap.data().store) {
+                    window.store = docSnap.data().store;
+                    localStorage.setItem('seattle_english_cache_v4', JSON.stringify(window.store));
+                } else {
+                    // 서버에 데이터가 전혀 없는 최초 상태일 때만 기본 데이터 업로드
+                    await setDoc(mainDocRef, {
+                        store: window.store,
+                        updatedAt: Date.now()
+                    });
+                }
+
+                isInitialSyncDone = true;
+                window.refreshCurrentUI();
+                updateSyncBadge('connected', '실시간 연동됨');
+
+                // 2. 이후 다른 기기/탭에서 변경되는 사항 실시간 수신
+                onSnapshot(mainDocRef, (snapshot) => {
+                    if (snapshot.exists() && snapshot.data().store) {
+                        // 내가 방금 보낸 쓰기 작업의 로컬 캐시 반영이 아닌 외부 변경 시 UI 갱신
+                        if (!snapshot.metadata.hasPendingWrites) {
+                            window.store = snapshot.data().store;
+                            localStorage.setItem('seattle_english_cache_v4', JSON.stringify(window.store));
+                            window.refreshCurrentUI();
+                        }
+                    }
+                }, (error) => {
+                    console.error("Realtime listener error:", error);
+                    updateSyncBadge('error', '실시간 수신 지연');
                 });
 
-                updateSyncBadge('connected', '실시간 연동됨');
             } catch (err) {
                 console.warn("Firebase init warning:", err);
-                updateSyncBadge('error', '오프라인 모드');
+                isInitialSyncDone = true;
+                updateSyncBadge('error', '오프라인 모드 (로컬 저장됨)');
             }
         }
 
@@ -471,11 +516,29 @@
             }
         }
 
+        window.refreshCurrentUI = function() {
+            if (window.store) {
+                var mBadge = document.getElementById('badge-middle-count');
+                var hBadge = document.getElementById('badge-high-count');
+                if (mBadge && window.store.middle) mBadge.innerText = window.store.middle.classes.length + '개 클래스';
+                if (hBadge && window.store.high) hBadge.innerText = window.store.high.classes.length + '개 클래스';
+            }
+            if (currentDivision) {
+                renderMatrixView();
+                renderHistoryView();
+                populateModalSelects();
+                if (!document.getElementById('modal-class').classList.contains('hidden')) {
+                    renderManageLists();
+                }
+            }
+        }
+
         window.initApp = function() {
             initTheme();
             var dateInput = document.getElementById('log-date');
             if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
             goToDivisionSelect();
+            window.refreshCurrentUI();
         }
 
         function saveData() {
@@ -538,11 +601,7 @@
                     if (imported.store) {
                         window.store = imported.store;
                         saveData();
-                        if (currentDivision) {
-                            renderMatrixView();
-                            renderHistoryView();
-                            populateModalSelects();
-                        }
+                        window.refreshCurrentUI();
                         showCustomModal("데이터가 성공적으로 복원되었습니다.", false);
                     } else {
                         showCustomModal("올바르지 않은 백업 파일 형식입니다.", false);
@@ -776,7 +835,11 @@
         }
 
         window.closeLogModal = function() { document.getElementById('modal-log').classList.add('hidden'); }
-        window.openLogModalFor = function(c, s) { window.openLogModal(); document.getElementById('log-class').value = c; document.getElementById('log-subject').value = s; }
+        window.openLogModalFor = function(c, s) { 
+            window.openLogModal(); 
+            if (c) document.getElementById('log-class').value = c; 
+            if (s) document.getElementById('log-subject').value = s; 
+        }
         window.openLogModalForClass = function(idx) { window.openLogModal(); document.getElementById('log-class').value = window.store[currentDivision].classes[idx]; }
 
         window.openEditLogModal = function(id) {
@@ -871,9 +934,7 @@
                 window.store[currentDivision].classes.push(v);
                 input.value = '';
                 saveData();
-                renderManageLists();
-                renderMatrixView();
-                populateModalSelects();
+                window.refreshCurrentUI();
             }
         }
 
@@ -888,9 +949,7 @@
                     if (l.className === oldVal) l.className = newVal;
                 });
                 saveData();
-                renderManageLists();
-                renderMatrixView();
-                populateModalSelects();
+                window.refreshCurrentUI();
             }
         }
 
@@ -899,9 +958,7 @@
                 if (confirmed && currentDivision) {
                     window.store[currentDivision].classes.splice(i, 1);
                     saveData();
-                    renderManageLists();
-                    renderMatrixView();
-                    populateModalSelects();
+                    window.refreshCurrentUI();
                 }
             });
         }
@@ -913,9 +970,7 @@
                 window.store[currentDivision].subjects.push(v);
                 input.value = '';
                 saveData();
-                renderManageLists();
-                renderMatrixView();
-                populateModalSelects();
+                window.refreshCurrentUI();
             }
         }
 
@@ -930,9 +985,7 @@
                     if (l.subject === oldVal) l.subject = newVal;
                 });
                 saveData();
-                renderManageLists();
-                renderMatrixView();
-                populateModalSelects();
+                window.refreshCurrentUI();
             }
         }
 
@@ -941,9 +994,7 @@
                 if (confirmed && currentDivision) {
                     window.store[currentDivision].subjects.splice(i, 1);
                     saveData();
-                    renderManageLists();
-                    renderMatrixView();
-                    populateModalSelects();
+                    window.refreshCurrentUI();
                 }
             });
         }
