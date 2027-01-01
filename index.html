@@ -318,6 +318,154 @@
         const progressCollectionRef = collection(db, 'artifacts', appId, 'public', 'data', 'store_v4');
         const mainDocRef = doc(progressCollectionRef, 'main_data');
 
+        // ---- 공용 자동 보고 통로 (sea-modified · company_events) ----
+        const COMPANY_EVENTS_FIREBASE_CONFIG = {
+          apiKey: "AIzaSyB3vZHCDCIOZ09kWAOrZFOxowwO4wY2uXw",
+          authDomain: "sea-modified.firebaseapp.com",
+          projectId: "sea-modified",
+          storageBucket: "sea-modified.firebasestorage.app",
+          messagingSenderId: "520643924522",
+          appId: "1:520643924522:web:fa2f1c4d1be2798bd3e953"
+        };
+        const COMPANY_EVENTS_PATH = ['artifacts', 'sea-portal-default', 'public', 'data', 'company_events'];
+        let companyEventsDbPromise = null;
+        let companyEventsAppRef = null;
+        let companyEventsDbRef = null;
+
+        function getCompanyEventsDb() {
+          if (companyEventsDbPromise) return companyEventsDbPromise;
+          companyEventsDbPromise = (async () => {
+            if (companyEventsDbRef) return companyEventsDbRef;
+            if (!companyEventsAppRef) companyEventsAppRef = initializeApp(COMPANY_EVENTS_FIREBASE_CONFIG, 'sea-classschedule-company-events');
+            const ceDb = getFirestore(companyEventsAppRef);
+            companyEventsDbRef = ceDb;
+            const ceAuth = getAuth(companyEventsAppRef);
+            try { await signInAnonymously(ceAuth); } catch (e) { console.warn('company_events 익명 인증 실패:', e && (e.code || e.message)); }
+            return ceDb;
+          })().catch(err => { companyEventsDbPromise = null; throw err; });
+          return companyEventsDbPromise;
+        }
+
+        async function sendCompanyEvent(payload) {
+          try {
+            const ceDb = await getCompanyEventsDb();
+            const eventsCol = collection(ceDb, ...COMPANY_EVENTS_PATH);
+            const eventRef = doc(eventsCol);
+            await setDoc(eventRef, payload);
+          } catch (err) {
+            // 자동 보고 실패는 절대 원래 저장을 막지 않습니다.
+            console.warn('company_events 자동 보고 전송 실패(원래 저장은 정상):', err && (err.code || err.message));
+          }
+        }
+
+        function clipCsText(v, n) {
+            const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+            return s.length > n ? s.slice(0, n) + '…' : s;
+        }
+
+        function buildClassScheduleEventPayload(evt) {
+            const e = evt || {};
+            const kind = e.kind || 'log';
+            const action = e.action || 'updated';
+            const divLabel = e.division === 'middle' ? '중등부' : (e.division === 'high' ? '고등부' : '학부 전체');
+            const statusMap = { created: 'CREATED', updated: 'UPDATED', deleted: 'DELETED' };
+            const status = e.status || statusMap[action] || 'INFO';
+            const base = {
+                dept: 'classschedule',
+                manager: '서연 매니저',
+                action: action,
+                kind: kind,
+                status: status,
+                actionUrl: 'https://realtorgi.github.io/classschedule/',
+                source: 'classschedule',
+                createdAt: Date.now()
+            };
+            if (kind === 'log') {
+                const lg = e.log || {};
+                const actionLabel = action === 'created' ? '수업 진도 기록 추가' : (action === 'deleted' ? '수업 진도 기록 삭제' : '수업 진도 기록 수정');
+                const className = lg.className || '반 미지정';
+                const subject = lg.subject || '과목 미지정';
+                const date = lg.date || '날짜 미지정';
+                const progress = clipCsText(lg.progress, 600) || '-';
+                const homework = clipCsText(lg.homework, 300);
+                const title = `${actionLabel} — [${divLabel}] ${className} · ${subject} (${date})`;
+                const summary = action === 'deleted'
+                    ? `${divLabel} ${className} ${subject} (${date}) 진도 기록이 삭제되었습니다.${progress !== '-' ? ` (진도: ${clipCsText(progress, 80)})` : ''}`
+                    : `${divLabel} ${className} ${subject} (${date}) 진도: ${clipCsText(progress, 120)}`;
+                const lines = [
+                    `· 구분: ${divLabel}`,
+                    `· 반: ${className}`,
+                    `· 과목: ${subject}`,
+                    `· 날짜: ${date}`,
+                    `· 진도: ${progress}`,
+                    `· 숙제/메모: ${homework || '없음'}`
+                ];
+                if (action === 'updated' && e.prevLog) {
+                    const p = e.prevLog || {};
+                    const changes = [];
+                    if ((p.date || '') !== (lg.date || '')) changes.push(`날짜 ${p.date || '-'} → ${lg.date || '-'}`);
+                    if ((p.className || '') !== (lg.className || '')) changes.push(`반 ${p.className || '-'} → ${lg.className || '-'}`);
+                    if ((p.subject || '') !== (lg.subject || '')) changes.push(`과목 ${p.subject || '-'} → ${lg.subject || '-'}`);
+                    if ((p.progress || '') !== (lg.progress || '')) changes.push(`진도 ${clipCsText(p.progress, 60) || '-'} → ${clipCsText(lg.progress, 60) || '-'}`);
+                    if ((p.homework || '') !== (lg.homework || '')) changes.push('숙제/메모 변경');
+                    if (changes.length) lines.push(`· 변경: ${changes.join(' / ')}`);
+                }
+                return Object.assign(base, {
+                    title: title,
+                    summary: summary,
+                    details: lines.join('\n'),
+                    meta: [
+                        { key: '구분', value: divLabel },
+                        { key: '반', value: className },
+                        { key: '과목', value: subject },
+                        { key: '날짜', value: date },
+                        { key: '진도', value: clipCsText(progress, 80) || '-' }
+                    ],
+                    recordId: lg.id || ''
+                });
+            }
+            if (kind === 'import') {
+                const st = window.store || {};
+                const logs = (st.middle && Array.isArray(st.middle.logs) ? st.middle.logs.length : 0) + (st.high && Array.isArray(st.high.logs) ? st.high.logs.length : 0);
+                return Object.assign(base, {
+                    title: '수업 진도 데이터 백업 복원 — JSON 백업 파일 적용',
+                    summary: `백업 JSON 파일로 전체 진도 데이터가 복원되었습니다. (현재 진도 기록 ${logs}건)`,
+                    details: [`· 복원 방식: JSON 백업 파일 가져오기`, `· 복원 후 진도 기록: ${logs}건`].join('\n'),
+                    meta: [
+                        { key: '구분', value: '학부 전체' },
+                        { key: '진도 기록', value: `${logs}건` }
+                    ]
+                });
+            }
+            const whatMap = { class: '반', subject: '과목' };
+            const what = whatMap[kind] || '목록';
+            const actionLabel = action === 'created' ? '추가' : (action === 'deleted' ? '삭제' : (action === 'reordered' ? '순서 변경' : '이름 수정'));
+            const target = e.name || e.oldName || '';
+            const summary = action === 'reordered'
+                ? `${divLabel} ${what} 순서가 변경되었습니다. ('${target}' 이동)`
+                : (action === 'updated'
+                    ? `${divLabel} ${what} 이름이 '${e.oldName || '-'}' → '${e.name || '-'}'(으)로 변경되었습니다.`
+                    : `${divLabel} ${what} '${target}'이(가) 목록에서 ${actionLabel}되었습니다.`);
+            const details = [
+                `· 구분: ${divLabel}`,
+                `· 항목: ${what} 목록`,
+                `· 대상: ${target || '-'}`,
+                ...(action === 'updated' && e.oldName ? [`· 이전 이름: ${e.oldName}`] : []),
+                `· 변경: ${what} ${actionLabel}`
+            ].join('\n');
+            return Object.assign(base, {
+                title: `[${divLabel}] ${what} ${actionLabel} — ${target || '-'}`,
+                summary: summary,
+                details: details,
+                meta: [
+                    { key: '구분', value: divLabel },
+                    { key: '항목', value: `${what} 목록` },
+                    { key: '대상', value: target || '-' }
+                ]
+            });
+        }
+
+
         // 최초 DB가 완전히 비어있을 때만 사용할 기본 데이터
         var HIGH_CLASSES = ['고1 - 1반', '고1 - 2반', '고2', '고3'];
         var HIGH_SUBJECTS = ['Grammar', 'Listening', 'Reading', 'Voca'];
@@ -395,7 +543,7 @@
             }
         }
 
-        window.saveDataToFirebase = async function() {
+        window.saveDataToFirebase = async function(eventInfo) {
             if (!currentUser || !isInitialSyncDone) return;
             try {
                 updateSyncBadge('saving', 'DB 저장 중...');
@@ -404,6 +552,8 @@
                     updatedAt: Date.now()
                 });
                 updateSyncBadge('connected', '실시간 연동됨');
+                // [자동 보고] 저장 성공 → company_events 로 상세 이벤트 전송 (전송 실패는 내부 try/catch 로 무시)
+                if (eventInfo) await sendCompanyEvent(buildClassScheduleEventPayload(eventInfo));
             } catch (err) {
                 console.error("DB save error:", err);
                 updateSyncBadge('error', 'DB 저장 오류');
@@ -520,9 +670,9 @@
             window.refreshCurrentUI();
         }
 
-        function saveData() {
+        function saveData(eventInfo) {
             if (window.saveDataToFirebase) {
-                window.saveDataToFirebase();
+                window.saveDataToFirebase(eventInfo);
             }
         }
 
@@ -579,7 +729,7 @@
                     var imported = JSON.parse(e.target.result);
                     if (imported.store) {
                         window.store = imported.store;
-                        saveData();
+                        saveData({ kind: 'import', action: 'updated', division: null });
                         window.refreshCurrentUI();
                         showCustomModal("데이터가 성공적으로 복원되었습니다.", false);
                     } else {
@@ -849,13 +999,19 @@
                 progress: document.getElementById('log-progress').value,
                 homework: document.getElementById('log-homework').value
             };
+            var savedLogEvent = null;
             if (id) {
                 var idx = deptData.logs.findIndex(function(l) { return l.id === id; });
-                if (idx !== -1) deptData.logs[idx] = newLog;
+                if (idx !== -1) {
+                    var prevLogSnapshot = JSON.parse(JSON.stringify(deptData.logs[idx]));
+                    deptData.logs[idx] = newLog;
+                    savedLogEvent = { kind: 'log', action: 'updated', division: currentDivision, log: newLog, prevLog: prevLogSnapshot };
+                }
             } else {
                 deptData.logs.unshift(newLog);
+                savedLogEvent = { kind: 'log', action: 'created', division: currentDivision, log: newLog };
             }
-            saveData();
+            saveData(savedLogEvent);
             closeLogModal();
             if (currentView === 'matrix') renderMatrixView();
             else renderHistoryView();
@@ -865,8 +1021,9 @@
             var id = document.getElementById('log-id').value;
             showCustomModal("정말 이 진도 기록을 삭제하시겠습니까?", true, function(confirmed) {
                 if (confirmed && currentDivision) {
+                    var removedLogSnapshot = window.store[currentDivision].logs.find(function(l) { return l.id === id; }) || null;
                     window.store[currentDivision].logs = window.store[currentDivision].logs.filter(function(l) { return l.id !== id; });
-                    saveData();
+                    saveData(removedLogSnapshot ? { kind: 'log', action: 'deleted', division: currentDivision, log: removedLogSnapshot } : null);
                     closeLogModal();
                     if (currentView === 'matrix') renderMatrixView();
                     else renderHistoryView();
@@ -918,7 +1075,7 @@
             if (v && currentDivision) {
                 window.store[currentDivision].classes.push(v);
                 input.value = '';
-                saveData();
+                saveData({ kind: 'class', action: 'created', division: currentDivision, name: v });
                 window.refreshCurrentUI();
             }
         }
@@ -933,7 +1090,7 @@
             classes[index] = classes[targetIndex];
             classes[targetIndex] = temp;
 
-            saveData();
+            saveData({ kind: 'class', action: 'reordered', division: currentDivision, name: classes[targetIndex] });
             window.refreshCurrentUI();
         }
 
@@ -947,7 +1104,7 @@
                 deptData.logs.forEach(function(l) {
                     if (l.className === oldVal) l.className = newVal;
                 });
-                saveData();
+                saveData({ kind: 'class', action: 'updated', division: currentDivision, name: newVal, oldName: oldVal });
                 window.refreshCurrentUI();
             }
         }
@@ -955,8 +1112,9 @@
         window.removeClass = function(i) {
             showCustomModal("정말 이 반을 삭제하시겠습니까?", true, function(confirmed) {
                 if (confirmed && currentDivision) {
+                    var removedClassName = window.store[currentDivision].classes[i];
                     window.store[currentDivision].classes.splice(i, 1);
-                    saveData();
+                    saveData({ kind: 'class', action: 'deleted', division: currentDivision, name: removedClassName });
                     window.refreshCurrentUI();
                 }
             });
@@ -968,7 +1126,7 @@
             if (v && currentDivision && !window.store[currentDivision].subjects.includes(v)) {
                 window.store[currentDivision].subjects.push(v);
                 input.value = '';
-                saveData();
+                saveData({ kind: 'subject', action: 'created', division: currentDivision, name: v });
                 window.refreshCurrentUI();
             }
         }
@@ -983,7 +1141,7 @@
                 deptData.logs.forEach(function(l) {
                     if (l.subject === oldVal) l.subject = newVal;
                 });
-                saveData();
+                saveData({ kind: 'subject', action: 'updated', division: currentDivision, name: newVal, oldName: oldVal });
                 window.refreshCurrentUI();
             }
         }
@@ -991,8 +1149,9 @@
         window.removeSubject = function(i) {
             showCustomModal("정말 이 과목을 삭제하시겠습니까?", true, function(confirmed) {
                 if (confirmed && currentDivision) {
+                    var removedSubjectName = window.store[currentDivision].subjects[i];
                     window.store[currentDivision].subjects.splice(i, 1);
-                    saveData();
+                    saveData({ kind: 'subject', action: 'deleted', division: currentDivision, name: removedSubjectName });
                     window.refreshCurrentUI();
                 }
             });
